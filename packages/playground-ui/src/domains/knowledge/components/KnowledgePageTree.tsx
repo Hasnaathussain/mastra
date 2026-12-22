@@ -14,6 +14,7 @@ import { KnowledgeSourceIcon } from './KnowledgeSourceIcon';
 
 import { DisclosureChevron } from '@/ds/components/DisclosureChevron';
 import { IconClock } from '@/ds/icons/central/IconClock';
+import { IconConsole } from '@/ds/icons/central/IconConsole';
 import { IconFileText } from '@/ds/icons/central/IconFileText';
 import { IconFolder1 } from '@/ds/icons/central/IconFolder1';
 import { IconListNumbers } from '@/ds/icons/central/IconListNumbers';
@@ -374,6 +375,8 @@ export function KnowledgePageTree({
                   <IconClock data-testid="knowledge-tree-icon-timeline" />
                 ) : row.page.sequence ? (
                   <IconListNumbers data-testid="knowledge-tree-icon-ordered" />
+                ) : row.page.function ? (
+                  <IconConsole data-testid="knowledge-tree-icon-function" />
                 ) : row.hasChildren ? (
                   <IconFolder1 />
                 ) : (

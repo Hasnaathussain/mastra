@@ -423,6 +423,7 @@ function PageNodeComponent({ data }: NodeProps<PageFlowNode & { data: PageNodeDa
   const placeholder = isPlaceholder(page);
   const rest = isRestCircle(page);
   const sequence = !placeholder && !rest && !group && !page.isScope && !!page.sequence;
+  const fn = !placeholder && !rest && !group && !page.isScope && !!page.function;
   const itemCount = sequence && !data.far ? sequenceItemCountLabel(page) : null;
   // A smaller circle gets smaller type and fewer lines, and the text keeps to the width of the circle's middle.
   const compact = size < COMPACT_CIRCLE_SIZE;
@@ -443,7 +444,9 @@ function PageNodeComponent({ data }: NodeProps<PageFlowNode & { data: PageNodeDa
                 ? 'scope'
                 : sequence
                   ? 'sequence'
-                  : 'page'
+                  : fn
+                    ? 'function'
+                    : 'page'
       }
       className={`relative isolate transition-opacity ${placeholder ? 'cursor-default' : 'cursor-pointer'}`}
       style={{ width: size, height: size }}
@@ -466,7 +469,7 @@ function PageNodeComponent({ data }: NodeProps<PageFlowNode & { data: PageNodeDa
         : null}
       <KnowledgeTooltip label={tip}>
         <div
-          className={`knowledge-circle flex size-full flex-col items-center justify-center gap-0.5 overflow-hidden rounded-full border-2 text-center [overflow-wrap:normal] shadow-raised ${rest ? 'hover:border-foreground' : ''}`}
+          className={`knowledge-circle flex size-full flex-col items-center justify-center gap-0.5 overflow-hidden ${fn ? 'rounded-2xl' : 'rounded-full'} border-2 text-center [overflow-wrap:normal] shadow-raised ${rest ? 'hover:border-foreground' : ''}`}
           data-selected={selected || undefined}
           data-far={data.far || undefined}
           style={{
@@ -859,11 +862,13 @@ function GraphLegend({
   levels,
   branches,
   sequences,
+  functions,
   collapsible,
 }: {
   collapsible?: boolean;
   /** A timeline or ordered page is drawn, with its stack. */
   sequences: boolean;
+  functions: boolean;
   /** The line styles on screen right now; the legend explains those and only those. */
   drawn: ReadonlySet<EdgeStyleKey>;
   /** Some circle carries an in/out link badge. */
@@ -949,6 +954,14 @@ function GraphLegend({
             </span>
             <Txt as="span" variant="meta" tone="muted">
               Timeline or ordered list: holds items, listed on the Page tab
+            </Txt>
+          </li>
+        ) : null}
+        {functions ? (
+          <li className="flex items-center gap-2" data-testid="knowledge-legend-function">
+            <span className={cn(LEGEND_SWATCH, 'rounded-xs')} style={{ ...PAGE_STYLE }} aria-hidden />
+            <Txt as="span" variant="meta" tone="muted">
+              Function: agents can run it from here
             </Txt>
           </li>
         ) : null}
@@ -2301,6 +2314,9 @@ function KnowledgePageGraphInner({
         collapsible={collapsibleLegend}
         branches={dotBranches}
         levels={drawnLevels}
+        functions={drawnNodes.some(
+          node => node.data.form === 'full' && !node.data.page.isScope && !!node.data.page.function,
+        )}
         sequences={drawnNodes.some(
           node => node.data.form === 'full' && !node.data.page.isScope && !!node.data.page.sequence,
         )}
