@@ -26,6 +26,7 @@ import {
 } from '../constants';
 import type { DefaultExecutionEngine } from '../default';
 import { workflowChildTermination as workflowTermination } from '../execution-outcome';
+import { copyState, equalsStateCopy } from '../nested-state';
 import { buildStepResultAccessors } from '../run-journal';
 import type { ParentStateLink } from '../run-journal';
 import type { Step, SuspendOptions } from '../step';
@@ -546,6 +547,10 @@ export async function executeStep(
         };
       }
 
+      // Copied before the step runs, since a step may change `state` in place and then pass it to
+      // setState. Nested workflows hand back their whole state and rebase it against `base` instead.
+      const startState = isNestedWorkflow ? undefined : copyState(executionContext.state ?? {});
+
       // A nested run hands back its state with the version of this run's state it started from.
       const setState = async (state: any, base?: Record<string, unknown>) => {
         const { stateData, validationError: stateValidationError } = await validateStepStateData({
@@ -557,10 +562,22 @@ export async function executeStep(
           throw stateValidationError;
         }
         contextMutations.stateUpdate = stateData;
+        const previousDelta = contextMutations.stateDelta;
         // Replacing the pending state also drops pending updateState changes, so an earlier update
         // can't override this call when the step's mutations are applied.
         contextMutations.stateDelta = undefined;
         contextMutations.stateBase = base;
+        if (startState) {
+          // `setState({ ...state, key })` also passes the keys it only copied. Leave those out, so
+          // they don't overwrite what a parallel branch wrote to them meanwhile (#34561).
+          const delta: Record<string, unknown> = {};
+          for (const [key, value] of Object.entries(stateData ?? {})) {
+            const unchanged = Object.hasOwn(startState, key) && equalsStateCopy(startState[key], value);
+            const wasWritten = previousDelta !== undefined && Object.hasOwn(previousDelta, key);
+            if (wasWritten || !unchanged) delta[key] = value;
+          }
+          contextMutations.stateDelta = delta;
+        }
         if (isNestedWorkflow) {
           nestedStateHandback = { stateUpdate: stateData, stateBase: base };
         }
@@ -836,20 +853,21 @@ export async function executeStep(
     ...execResults,
   } as StepResult<any, any, any, any>;
 
+  const contextMutations = stepRetryResult.ok ? stepRetryResult.result.contextMutations : undefined;
+  // A plain step's setState records only the keys it changed in stateDelta, so applyMutableContext
+  // must merge into the live execution state rather than the step's full snapshot (#34561).
+  const stateUpdate =
+    contextMutations?.stateDelta === undefined
+      ? (contextMutations?.stateUpdate ?? nestedStateHandback?.stateUpdate ?? executionContext.state)
+      : executionContext.state;
+
   return {
     result: stepResult,
     stepResults: { [step.id]: stepResult },
     mutableContext: {
-      ...engine.buildMutableContext({
-        ...executionContext,
-        state: stepRetryResult.ok
-          ? (stepRetryResult.result.contextMutations.stateUpdate ?? executionContext.state)
-          : (nestedStateHandback?.stateUpdate ?? executionContext.state),
-      }),
-      stateBase: stepRetryResult.ok
-        ? stepRetryResult.result.contextMutations.stateBase
-        : nestedStateHandback?.stateBase,
-      stateDelta: stepRetryResult.ok ? stepRetryResult.result.contextMutations.stateDelta : undefined,
+      ...engine.buildMutableContext({ ...executionContext, state: stateUpdate }),
+      stateBase: contextMutations?.stateBase ?? nestedStateHandback?.stateBase,
+      stateDelta: contextMutations?.stateDelta,
     },
     // Serialize requestContext only for engines that restore it from
     // serialized results (Inngest memoization); the default engine keeps
